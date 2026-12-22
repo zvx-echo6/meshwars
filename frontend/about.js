@@ -152,7 +152,15 @@
   function buildCommunityItem(community) {
     const li = document.createElement('li');
 
-    if (community.url) {
+    // Only a web or mail link ever becomes an href.
+    let linkable = false;
+    try {
+      linkable = ['http:', 'https:', 'mailto:'].includes(new URL(community.url, location.href).protocol);
+    } catch {
+      linkable = false;
+    }
+
+    if (community.url && linkable) {
       const a = document.createElement('a');
       a.href = community.url;
       a.target = '_blank';

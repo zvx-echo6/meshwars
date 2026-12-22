@@ -3564,6 +3564,272 @@ async function createApiClient(b) {
   b.disabled = false;
 }
 
+// ---- community requests (app/community_requests.py) ------------------------
+//
+// Players' /add-community requests, at the top of Connections. Every value
+// in them was typed by a player: textContent and input values only, and a
+// link only after its scheme is checked.
+
+async function loadCommunityRequests() {
+  const host = document.getElementById('community-requests');
+  let d;
+  try {
+    d = await api('/api/admin/community-requests');
+  } catch (e) {
+    host.textContent = 'Could not load: ' + e.message;
+    return;
+  }
+  document.getElementById('cr-count').textContent = d.pending ? d.pending + ' pending' : '';
+  host.replaceChildren();
+  const pending = d.requests.filter((r) => r.status === 'pending');
+  const decided = d.requests.filter((r) => r.status !== 'pending');
+  if (!pending.length) host.appendChild(el('p', { className: 'adm-hint', text: 'No requests waiting.' }));
+  pending.forEach((r) => host.appendChild(renderCommunityRequest(r)));
+  if (decided.length) {
+    const details = el('details', { className: 'adm-about' });
+    details.appendChild(el('summary', { text: 'Decided (' + decided.length + ')' }));
+    decided.forEach((r) => details.appendChild(renderCommunityRequest(r)));
+    host.appendChild(details);
+  }
+}
+
+function safeLink(value) {
+  let ok = false;
+  try { ok = ['http:', 'https:', 'mailto:'].includes(new URL(value).protocol); } catch (e) { ok = false; }
+  if (!ok) return el('span', { text: value });
+  const a = el('a', { text: value });
+  a.href = value;
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  return a;
+}
+
+// What an admin has changed on a request not yet decided, by request id.
+// Deciding one request redraws every card, and that must not undo the edits
+// on the others.
+const crDrafts = {};
+
+function renderCommunityRequest(r) {
+  const wrap = el('div', { className: 'cr-request' });
+  const head = el('div');
+  head.appendChild(el('strong', { text: r.community_name || r.name || '(community gone)' }));
+  head.appendChild(document.createTextNode(' '));
+  head.appendChild(el('span', {
+    className: 'adm-badge' + (r.status === 'approved' ? ' adm-badge-ok' : r.status === 'declined' ? ' adm-badge-bad' : ''),
+    text: r.status,
+  }));
+  wrap.appendChild(head);
+  const wants = [r.wants_net ? 'net check-ins' : '', r.wants_confirm ? 'node confirmations' : ''].filter(Boolean);
+  const lines = [
+    'From ' + (r.player || '?') + ' (' + (r.team || 'no team') + '), ' + (r.email || 'no verified email')
+      + ', ' + fmtTs(r.created_at),
+    'Wants ' + wants.join(' and ') + ' · ' + ((CONN_KIND_META[r.kind] || {}).kind || r.kind)
+      + ' · ' + r.connector_url,
+  ];
+  if (r.note) lines.push('Note: ' + r.note);
+  if (r.decided_at) lines.push('Decided ' + fmtTs(r.decided_at) + (r.decision_note ? ': ' + r.decision_note : ''));
+  lines.forEach((t) => wrap.appendChild(el('div', { className: 'adm-hint', text: t })));
+  [r.url, r.contact_url].filter(Boolean).forEach((u) => {
+    const line = el('div', { className: 'adm-hint' });
+    line.appendChild(safeLink(u));
+    wrap.appendChild(line);
+  });
+  if (r.status !== 'pending') return wrap;
+  (r.warnings || []).forEach((w) => wrap.appendChild(el('div', { className: 'cr-warning', text: 'Warning: ' + w })));
+
+  const fields = el('div', { className: 'cr-fields' });
+  const inputs = {};
+  const rows = {};
+  function field(key, label, control, wide) {
+    const row = el('label', { className: 'adm-field-label' + (wide ? ' cr-wide' : ''), text: label });
+    row.appendChild(control);
+    inputs[key] = control;
+    rows[key] = row;
+    fields.appendChild(row);
+    return control;
+  }
+  function text(key, label, max, opts) {
+    const o = opts || {};
+    const input = el('input', { type: o.type || 'text', value: r[key] || '', placeholder: o.placeholder });
+    if (max) input.maxLength = max;
+    input.autocomplete = o.type === 'password' ? 'new-password' : 'off';
+    return field(key, label, input, o.wide);
+  }
+  function pick(key, label, pairs, value) {
+    const select = el('select');
+    pairs.forEach(([v, t]) => select.appendChild(el('option', { value: v, text: t })));
+    select.value = String(value);
+    return field(key, label, select);
+  }
+  function tick(key, label) {
+    const box = el('input', { type: 'checkbox' });
+    box.className = 'adm-check';
+    box.checked = !!r[key];
+    const row = el('label', { className: 'adm-check-label' });
+    row.appendChild(box);
+    row.appendChild(document.createTextNode(label));
+    inputs[key] = box;
+    fields.appendChild(row);
+    return box;
+  }
+
+  const known = allCommunities.some((c) => c.id === r.community_id);
+  pick('community_id', 'Community', [['', 'New community']].concat(allCommunities.map((c) => [String(c.id), c.name])),
+    known ? r.community_id : '');
+  text('name', 'Name', 80);
+  text('region', 'Area', 80);
+  text('url', 'Website', 200);
+  text('contact_url', 'Contact link', 200);
+  tick('wants_net', 'Net check-ins');
+  tick('wants_confirm', 'Node confirmations');
+  pick('kind', 'Feed type', Object.keys(NET_KIND_LABELS).map((k) => [k, NET_KIND_LABELS[k]]), r.kind);
+  text('connector_url', 'Feed address', 300, { wide: true });
+  text('topic_root', 'Topic root', 128);
+  text('channel', 'Channel', 64);
+  text('broker_username', 'Broker username', 128);
+  text('broker_password', 'Broker password', 256, {
+    type: 'password', placeholder: r.has_broker_password ? 'Provided. Blank keeps it.' : 'None provided',
+  });
+  text('channel_key', 'Channel key', 128, {
+    type: 'password', placeholder: r.has_channel_key ? 'Provided. Blank keeps it.' : 'Meshtastic default',
+  });
+  text('label', 'Net name', 100);
+  text('hashtag', 'Hashtag', 64);
+  pick('weekday', 'Day', WEEKDAY_NAMES.map((n, i) => [String(i), n]), r.weekday != null ? r.weekday : 0);
+  pick('start_hour', 'From', CLOCK_HOUR_LABELS.map((t, i) => [String(i), t]), r.start_hour != null ? r.start_hour : 18);
+  pick('end_hour', 'To', CLOCK_HOUR_LABELS.map((t, i) => [String(i), i === 23 ? 'midnight' : CLOCK_HOUR_LABELS[i + 1]]),
+    r.end_hour != null ? r.end_hour : 20);
+  text('timezone', 'Time zone', 64);
+  text('start_date', 'Count check-ins from', 10, { type: 'date' });
+  const blurb = el('textarea', { value: r.blurb || '' });
+  blurb.className = 'adm-textarea';
+  blurb.rows = 3;
+  blurb.maxLength = 500;
+  field('blurb', 'Description (appears on Where it\u2019s played)', blurb, true);
+  const draft = crDrafts[r.id] || (crDrafts[r.id] = { values: {}, typed: {} });
+  Object.entries(draft.values).forEach(([k, v]) => {
+    inputs[k][inputs[k].type === 'checkbox' ? 'checked' : 'value'] = v;
+  });
+  const describeRow = el('div', { className: 'cr-wide' });
+  const staleHint = el('div', {
+    className: 'adm-hint',
+    text: 'This community\u2019s current description may need updating for the new net.',
+  });
+  fields.appendChild(describeRow);
+  wrap.appendChild(fields);
+
+  // Text typed by hand, per community choice. It is never written over,
+  // and never carried onto a different community.
+  const typed = draft.typed;
+  blurb.addEventListener('input', () => { typed[inputs.community_id.value] = blurb.value; });
+  function showBlurb() {
+    const key = inputs.community_id.value;
+    // Never put a new community's draft over an existing description.
+    const chosen = allCommunities.find((c) => String(c.id) === key);
+    blurb.value = key in typed ? typed[key] : chosen ? chosen.blurb : (r.community_id ? '' : r.blurb);
+  }
+  function remember(e) {
+    const k = Object.keys(inputs).find((name) => inputs[name] === e.target);
+    if (k && k !== 'blurb') draft.values[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+  }
+  fields.addEventListener('input', remember);
+
+  function refresh() {
+    const isNew = inputs.community_id.value === '';
+    const net = inputs.wants_net.checked;
+    const kind = inputs.kind.value;
+    const mqtt = netKindIsMqtt(kind);
+    ['name', 'region', 'url', 'contact_url'].forEach((k) => { rows[k].hidden = !isNew; });
+    ['label', 'weekday', 'start_hour', 'end_hour', 'timezone', 'start_date'].forEach((k) => { rows[k].hidden = !net; });
+    rows.hashtag.hidden = !net || !netKindHasHashtag(kind);
+    rows.channel.hidden = !(mqtt || (net && netKindIsMeshCore(kind)));
+    rows.connector_url.hidden = kind === 'mqtt_meshtastic';
+    rows.topic_root.hidden = !mqtt;
+    rows.channel_key.hidden = !mqtt;
+    rows.broker_username.hidden = kind !== 'mqtt';
+    rows.broker_password.hidden = kind !== 'mqtt';
+    staleHint.hidden = isNew || !net;
+  }
+  fields.addEventListener('change', (e) => {
+    remember(e);
+    if (e.target === inputs.community_id) showBlurb();
+    refresh();
+  });
+  showBlurb();
+  refresh();
+
+  function edited() {
+    const value = (k) => inputs[k].value.trim();
+    const body = {
+      id: r.id,
+      community_id: inputs.community_id.value === '' ? null : Number(inputs.community_id.value),
+      wants_net: inputs.wants_net.checked,
+      wants_confirm: inputs.wants_confirm.checked,
+    };
+    ['name', 'region', 'url', 'contact_url', 'kind', 'connector_url', 'topic_root', 'channel',
+      'broker_username', 'broker_password', 'channel_key', 'label', 'hashtag', 'timezone',
+      'start_date', 'blurb'].forEach((k) => { body[k] = value(k); });
+    ['weekday', 'start_hour', 'end_hour'].forEach((k) => { body[k] = Number(inputs[k].value); });
+    return body;
+  }
+
+  const out = el('div', { className: 'adm-result' });
+  out.setAttribute('role', 'status');
+  const actions = el('div', { className: 'adm-form' });
+  const all = [];
+  async function act(work) {
+    out.textContent = '';
+    all.forEach((b) => { b.disabled = true; });
+    try {
+      await work();
+    } catch (e) {
+      out.textContent = 'Failed: ' + e.message;
+    }
+    all.forEach((b) => { b.disabled = false; });
+  }
+  async function writeBlurb() {
+    const res = await post('/api/admin/community-requests/describe', edited());
+    blurb.value = res.blurb;
+  }
+  const describeBtn = btn('Write from the fields above', 'adm-btn-quiet', () => act(async () => {
+    await writeBlurb();
+    const key = inputs.community_id.value;
+    // A new community's generated text stays current up to Approve; on an
+    // existing one it is kept as the admin's chosen wording.
+    if (key === '') delete typed[key];
+    else typed[key] = blurb.value;
+  }));
+  describeRow.append(describeBtn, staleHint);
+  const testBtn = btn('Test feed', 'adm-btn-quiet', () => act(async () => {
+    out.textContent = 'Testing\u2026';
+    const res = await post('/api/admin/community-requests/test', edited());
+    out.textContent = res.message + (res.channels.length ? ' Channels: ' + res.channels.join(', ') : '');
+  }));
+  const approveBtn = btn('Approve', '', () => act(async () => {
+    // A new community's untouched description follows the fields as they
+    // are now, so an edited day or time never publishes the old sentence.
+    if (inputs.community_id.value === '' && !('' in typed)) await writeBlurb();
+    await post('/api/admin/community-requests/approve', edited());
+    await Promise.all([loadCommunities(), loadNets(), loadSources()]);
+    await loadCommunityRequests();
+  }));
+  actions.append(testBtn, approveBtn);
+
+  const reason = el('input', { type: 'text', placeholder: 'Sent to the player' });
+  reason.maxLength = 1000;
+  const reasonRow = el('label', { className: 'adm-field-label cr-wide', text: 'Reason for declining (optional)' });
+  reasonRow.appendChild(reason);
+  const declineRow = el('div', { className: 'cr-fields' });
+  const declineBtn = btn('Decline', 'adm-btn-danger', () => act(async () => {
+    await post('/api/admin/community-requests/decline', { id: r.id, reason: reason.value.trim() });
+    await loadCommunityRequests();
+  }));
+  declineRow.append(reasonRow, declineBtn);
+  all.push(describeBtn, testBtn, approveBtn, declineBtn);
+  wrap.append(actions, out, declineRow);
+  return wrap;
+}
+
 // ---- session and navigation -------------------------------------------
 //
 // There is no sign-in FORM on this page any more -- the account page's
@@ -3601,6 +3867,8 @@ async function refreshAll() {
     loadPaint(), loadTileRelease(), loadDiscord(), loadTraffic(), loadCheckinAwards(), loadRegions(),
   ];
   await Promise.all(loads);
+  // After loadCommunities(): the request cards list those communities.
+  await loadCommunityRequests();
   badge('nav-players', allPlayers.length, false);
   // Orphan count, not total account count -- see this badge's own
   // comment in admin.html for why: the nav should surface a problem

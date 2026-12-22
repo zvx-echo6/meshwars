@@ -26,7 +26,7 @@
        admin.css (admin.css's own layout now shifts down by nav.css's
        --mw-nav-h). -->
   <link rel="stylesheet" href="/static/nav.css?v=20260904-2" />
-  <link rel="stylesheet" href="/static/admin.css?v=20261012-1" />
+  <link rel="stylesheet" href="/static/admin.css?v=20261222-1" />
 </head>
 <body>
 
@@ -242,6 +242,9 @@
             <p class="adm-hint">Every connector the poller watches, on either board, plus the settings that apply to every check-in net at once. A connection either scores a net (a scoring window, found by channel for a MeshCore connector or by hashtag for a Meshtastic one) or is observation-only (node discovery and confirmation, never scoring) &mdash; the "Net check-in" checkbox on each connection picks which. MQTT is a live broker subscription rather than a poll, so a broker outage shows up here as a poll error just like any other connector.</p>
             <p class="adm-hint">Settings below apply to every net at once, read fresh on the poller's next cycle &mdash; no restart.</p>
           </details>
+
+          <h3 class="adm-h3">Community requests <span class="adm-count" id="cr-count"></span></h3>
+          <div id="community-requests"></div>
 
           <h3 class="adm-h3">Settings</h3>
           <div class="adm-form">
@@ -586,7 +589,7 @@
     </div>
   </div>
 
-  <script src="/static/admin.js?v=20261019-1"></script>
+  <script src="/static/admin.js?v=20261222-2"></script>
   <script src="/static/theme-toggle.js?v=20260824-2" type="module"></script>
   <script src="/static/nav-auth.js?v=20260904-2" type="module"></script>
 </body>

@@ -2,6 +2,15 @@
 
 Notable, player-facing changes. Plain language, newest first.
 
+## 2026-12-22 — Add your community from the site
+
+**You can now ask to add your community with a form.** Signed-in players
+can send a request for a weekly check-in net, node confirmations, or
+both, at [Add your community](/add-community). A person reviews every
+request, and you get an email with the answer if your account has a
+verified address. Approved communities appear under Where it's played.
+Region group requests now get an email with the answer too.
+
 ## 2026-10-29 — Deferred pings now claim empty squares
 
 **A deferred MeshMapper ping into a square nobody on MeshWars has scored

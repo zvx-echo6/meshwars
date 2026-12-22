@@ -1147,3 +1147,17 @@ body {
   border-radius: 4px;
 }
 .adm-input::placeholder { color: var(--mw-text-6); }
+
+/* Community requests (Connections): the edit fields wrap one per line on
+   a phone instead of overflowing it. */
+.cr-fields { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin: 8px 0; }
+.cr-fields > .adm-field-label { flex: 1 1 14rem; min-width: 0; }
+.cr-fields > .cr-wide { flex-basis: 100%; }
+.cr-fields input:not([type="checkbox"]),
+.cr-fields select,
+.cr-fields textarea { width: 100%; box-sizing: border-box; min-width: 0; }
+.cr-fields [hidden] { display: none; }
+.cr-warning { color: var(--mw-gold-light); font-size: 0.8125rem; margin: 4px 0; }
+.cr-request { padding: 12px 0; border-bottom: 1px solid var(--mw-line); overflow-wrap: anywhere; }
+.cr-request a { color: var(--mw-accent); }
+.cr-fields textarea { font-weight: 400; text-transform: none; letter-spacing: normal; }

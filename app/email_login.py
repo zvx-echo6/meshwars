@@ -161,6 +161,8 @@ PURPOSE_VERIFY_CONTACT = "verify_contact"
 # PURPOSE_VERIFY_CONTACT's copy is.
 PURPOSE_SECURITY_NOTICE = "security_notice"
 PURPOSE_REGION_REQUEST = "region_request"
+PURPOSE_COMMUNITY_REQUEST = "community_request"
+PURPOSE_REQUEST_DECISION = "request_decision"
 
 _MAIL_COPY = {
     PURPOSE_SIGN_IN: (
@@ -182,6 +184,8 @@ _MAIL_TEMPLATES = {
     PURPOSE_VERIFY_CONTACT: "verify_contact.html",
     PURPOSE_SECURITY_NOTICE: "security_notice.html",
     PURPOSE_REGION_REQUEST: "region_request.html",
+    PURPOSE_COMMUNITY_REQUEST: "community_request.html",
+    PURPOSE_REQUEST_DECISION: "request_decision.html",
 }
 
 # Same directory-derivation shape app/api.py's own top-level page routes
@@ -475,6 +479,36 @@ async def send_region_request_email(
         await asyncio.to_thread(_send_region_request_sync, to_address, subject, text, details_html, cta_url)
     except Exception as e:
         log.exception("email_login: failed to send region request mail to %s", _mask_for_log(to_address))
+        raise EmailSendError(str(e)) from e
+
+
+def _send_request_sync(
+    to_address: str, purpose: str, subject: str, text: str, details_html: str, cta_url: str,
+    heading: str, cta_label: str,
+) -> None:
+    """Community-request mail to the operator, and the approve/decline
+    outcome to a requester (app/request_mail.py). Everything from a person
+    arrives already escaped, and details_html is substituted last so text
+    a person typed is never read as a placeholder. Never call directly
+    from async code -- see _deliver()."""
+    msg, from_address, from_domain = _build_message(subject, to_address)
+    msg.set_content(text)
+    _attach_html(msg, purpose, from_domain, cta_url=cta_url, heading=heading,
+                 cta_label=cta_label, details_html=details_html)
+    _deliver(msg, from_address, to_address)
+
+
+async def send_request_email(
+    to_address: str, *, purpose: str, subject: str, text: str, details_html: str, cta_url: str,
+    heading: str = "", cta_label: str = "",
+) -> None:
+    """_send_request_sync() off the event loop. Raises EmailSendError on
+    failure after logging."""
+    try:
+        await asyncio.to_thread(_send_request_sync, to_address, purpose, subject, text, details_html,
+                                cta_url, heading, cta_label)
+    except Exception as e:
+        log.exception("email_login: failed to send request mail to %s", _mask_for_log(to_address))
         raise EmailSendError(str(e)) from e
 
 

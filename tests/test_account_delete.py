@@ -263,6 +263,12 @@ def _full_player_scoped_data(db_path: str, player_id: int) -> None:
         "VALUES ('MM:AbCdEfGhIj', ?, ?)",
         (player_id, now),
     )
+    conn.execute(
+        "INSERT INTO community_request(player_id, account_id, kind, connector_url, created_at) "
+        "VALUES (?, COALESCE((SELECT account_id FROM player WHERE player_id = ?), 0), "
+        "'corescope', 'https://cs.example', ?)",
+        (player_id, player_id, now),
+    )
     conn.commit()
     conn.close()
 

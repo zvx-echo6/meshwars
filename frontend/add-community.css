@@ -1,0 +1,99 @@
+/* MeshWars: /add-community (frontend/add-community.js). Header and type
+   come from rules.css; every colour is a theme.css token so both skins
+   follow. */
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--mw-page);
+  color: var(--mw-text-1);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+[hidden] { display: none !important; }
+
+.ac-wrap {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: calc(var(--mw-nav-h) + 24px) 16px 96px;
+}
+
+.ac-wrap a { color: var(--mw-accent); }
+.ac-wrap p, .ac-wrap li { line-height: 1.55; }
+
+.ac-section {
+  border: 0;
+  border-bottom: 1px solid var(--mw-line);
+  margin: 0 0 24px;
+  padding: 0 0 20px;
+  min-width: 0;
+}
+
+.ac-section legend,
+.ac-wrap h2 {
+  padding: 0;
+  margin: 0 0 14px;
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: var(--mw-gold-light);
+}
+
+.ac-field { display: block; margin-bottom: 14px; min-width: 0; }
+.ac-field > span { display: block; margin-bottom: 4px; font-size: 0.875rem; color: var(--mw-text-3); }
+
+.ac-field input,
+.ac-field select,
+.ac-field textarea {
+  width: 100%;
+  font: inherit;
+  font-size: 1rem;
+  color: var(--mw-text-1);
+  background: var(--mw-panel);
+  border: 1px solid var(--mw-line-strong);
+  border-radius: 4px;
+  padding: 9px 10px;
+}
+.ac-field textarea { resize: vertical; }
+
+.ac-hint { display: block; margin-top: 4px; font-size: 0.8125rem; color: var(--mw-text-6); }
+
+.ac-choice {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-bottom: 12px;
+  cursor: pointer;
+}
+.ac-choice input { margin: 4px 0 0; accent-color: var(--mw-accent); }
+.ac-choice .ac-hint { margin-top: 0; }
+
+.ac-radios { display: flex; flex-wrap: wrap; gap: 0 24px; }
+
+.ac-hours { display: flex; flex-wrap: wrap; gap: 0 12px; }
+.ac-hours .ac-field { flex: 1 1 140px; }
+
+.ac-button {
+  display: inline-block;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: none;
+  background: var(--mw-raised);
+  color: var(--mw-accent);
+  border: 1px solid var(--mw-line-strong);
+  border-radius: 4px;
+  padding: 10px 24px;
+  cursor: pointer;
+}
+.ac-button:hover { background: var(--mw-line); }
+.ac-button:disabled { opacity: 0.5; cursor: default; }
+
+.ac-wrap :focus-visible { outline: 2px solid var(--mw-gold); outline-offset: 2px; }
+
+.ac-error {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--mw-hostile);
+  border-radius: 4px;
+  background: var(--mw-accent-deep);
+}
