@@ -96,6 +96,7 @@ from . import discord_bot
 from .account_api import (
     _ACCOUNT_SCOPED_TABLES,
     _PLAYER_SCOPED_TABLES,
+    _delete_scoped,
     _capture_evasion_record,
     _door_counts,
     _has_password,
@@ -1436,10 +1437,7 @@ async def admin_player_delete(request: Request):
             now=now,
         )
         for table in _PLAYER_SCOPED_TABLES:
-            c = conn.execute(
-                f"DELETE FROM {table} WHERE player_id = ?", (player_id,)
-            )
-            counts[table] = c.rowcount
+            counts[table] = _delete_scoped(conn, table, "player_id", player_id)
 
         conn.execute(
             "UPDATE player SET display_name = ?, disabled_at = ?, account_id = NULL "
@@ -1455,10 +1453,8 @@ async def admin_player_delete(request: Request):
             # (app/account_api.py).
             contact_email = _verified_contact_email(conn, target_account_id)
             for table in _ACCOUNT_SCOPED_TABLES:
-                c = conn.execute(
-                    f"DELETE FROM {table} WHERE account_id = ?", (target_account_id,)
-                )
-                counts[table] = c.rowcount
+                counts[table] = counts.get(table, 0) + _delete_scoped(
+                    conn, table, "account_id", target_account_id)
             conn.execute(
                 "DELETE FROM account WHERE account_id = ?", (target_account_id,)
             )
@@ -2081,10 +2077,7 @@ async def admin_account_delete(request: Request):
                 now=now,
             )
             for table in _PLAYER_SCOPED_TABLES:
-                c = conn.execute(
-                    f"DELETE FROM {table} WHERE player_id = ?", (player_id,)
-                )
-                counts[table] = c.rowcount
+                counts[table] = _delete_scoped(conn, table, "player_id", player_id)
             conn.execute(
                 "UPDATE player SET display_name = ?, disabled_at = ?, account_id = NULL "
                 "WHERE player_id = ?",
@@ -2092,10 +2085,8 @@ async def admin_account_delete(request: Request):
             )
 
         for table in _ACCOUNT_SCOPED_TABLES:
-            c = conn.execute(
-                f"DELETE FROM {table} WHERE account_id = ?", (account_id,)
-            )
-            counts[table] = c.rowcount
+            counts[table] = counts.get(table, 0) + _delete_scoped(
+                conn, table, "account_id", account_id)
         conn.execute("DELETE FROM account WHERE account_id = ?", (account_id,))
 
         detail = f"account_id={account_id}"

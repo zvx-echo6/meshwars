@@ -1609,6 +1609,8 @@ async def use_identity_email_as_contact(
 # on purpose: it is not identifying on its own, and every surviving
 # table below still needs it to keep meaning anything.
 #
+# DELETED ONLY WHILE PENDING: community_request (see _DELETE_ONLY_WHERE).
+#
 # LEFT COMPLETELY UNTOUCHED, now anonymous by construction: mc_tile,
 # mc_tile_capture_log, mc_tile_unique_painter, mc_checkin_award,
 # month_award, place_activation, player_team_change. Each of these
@@ -1680,6 +1682,7 @@ _ACCOUNT_SCOPED_TABLES = (
     "account_totp_challenge",
     "account_contact_email_token",
     "account_link_event",
+    "community_request",
 )
 
 # Every table keyed on player_id whose entire row belongs to this one
@@ -1702,7 +1705,25 @@ _PLAYER_SCOPED_TABLES = (
     "join_token",
     "mc_ingest_request_log",
     "mc_wire_tag",
+    "community_request",
 )
+
+# A table listed above that goes only in part: the condition a row must
+# meet to be deleted. A pending community request can hold a broker
+# password or channel key, which must not outlive its account; a decided
+# one had those blanked when it was decided and is kept as the record of
+# that decision. It is in both lists because a request names both ids,
+# and the two can come apart (an account unlinked from its player).
+_DELETE_ONLY_WHERE = {"community_request": "status = 'pending'"}
+
+
+def _delete_scoped(conn, table: str, id_column: str, value: int) -> int:
+    """Delete one listed table's rows for a player or account id. Every
+    deletion path goes through here, so none can forget the condition."""
+    sql = f"DELETE FROM {table} WHERE {id_column} = ?"
+    if table in _DELETE_ONLY_WHERE:
+        sql += f" AND {_DELETE_ONLY_WHERE[table]}"
+    return conn.execute(sql, (value,)).rowcount
 
 # Fixed confirmation phrase for the one shape this route has no
 # display_name to check against: an account with no linked player at
@@ -2109,10 +2130,7 @@ async def delete_account(
                 now=now,
             )
             for table in _PLAYER_SCOPED_TABLES:
-                c = conn.execute(
-                    f"DELETE FROM {table} WHERE player_id = ?", (player_id,)
-                )
-                counts[table] = c.rowcount
+                counts[table] = _delete_scoped(conn, table, "player_id", player_id)
 
             conn.execute(
                 "UPDATE player SET display_name = ?, disabled_at = ?, account_id = NULL "
@@ -2121,10 +2139,8 @@ async def delete_account(
             )
 
         for table in _ACCOUNT_SCOPED_TABLES:
-            c = conn.execute(
-                f"DELETE FROM {table} WHERE account_id = ?", (session.account_id,)
-            )
-            counts[table] = c.rowcount
+            counts[table] = counts.get(table, 0) + _delete_scoped(
+                conn, table, "account_id", session.account_id)
 
         conn.execute("DELETE FROM account WHERE account_id = ?", (session.account_id,))
 

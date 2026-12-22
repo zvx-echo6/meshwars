@@ -1284,6 +1284,41 @@ async def admin_checkin_nets(request: Request):
     return JSONResponse({"nets": nets, "config": config})
 
 
+def _insert_net(conn, fields: dict, now: int) -> int:
+    """Insert a row _validate_net_fields has passed. The caller owns the
+    transaction. Shared with app/community_requests.py, as are the two
+    inserts below."""
+    return conn.execute(
+        "INSERT INTO checkin_net(label, kind, protocol, connector_url, channel, hashtag, "
+        " weekday, start_hour, end_hour, timezone, start_date, enabled, created_at, "
+        " broker_username, broker_password, channel_key, topic_root, community_id) "
+        "VALUES (:label, :kind, :protocol, :connector_url, :channel, :hashtag, :weekday, "
+        " :start_hour, :end_hour, :timezone, :start_date, :enabled, :created_at, "
+        " :broker_username, :broker_password, :channel_key, :topic_root, :community_id)",
+        {**fields, "created_at": now},
+    ).lastrowid
+
+
+def _insert_source(conn, fields: dict, now: int) -> int:
+    return conn.execute(
+        "INSERT INTO observation_source(label, kind, protocol, connector_url, channel, "
+        " broker_username, broker_password, channel_key, topic_root, enabled, created_at, community_id) "
+        "VALUES (:label, :kind, :protocol, :connector_url, :channel, "
+        " :broker_username, :broker_password, :channel_key, :topic_root, :enabled, :created_at, :community_id)",
+        {**fields, "created_at": now},
+    ).lastrowid
+
+
+def _insert_community(conn, fields: dict, now: int) -> int:
+    return conn.execute(
+        "INSERT INTO community(name, region, blurb, url, contact_url, display_order, "
+        " shown_on_about, created_at) "
+        "VALUES (:name, :region, :blurb, :url, :contact_url, :display_order, "
+        " :shown_on_about, :created_at)",
+        {**fields, "created_at": now},
+    ).lastrowid
+
+
 @router.post("/api/admin/checkin/nets/create")
 async def admin_checkin_net_create(request: Request):
     """Add a net. See app/db.py's checkin_net table for the model: one
@@ -1309,16 +1344,7 @@ async def admin_checkin_net_create(request: Request):
             return err
 
         conn.execute("BEGIN IMMEDIATE")
-        cur = conn.execute(
-            "INSERT INTO checkin_net(label, kind, protocol, connector_url, channel, hashtag, "
-            " weekday, start_hour, end_hour, timezone, start_date, enabled, created_at, "
-            " broker_username, broker_password, channel_key, topic_root, community_id) "
-            "VALUES (:label, :kind, :protocol, :connector_url, :channel, :hashtag, :weekday, "
-            " :start_hour, :end_hour, :timezone, :start_date, :enabled, :created_at, "
-            " :broker_username, :broker_password, :channel_key, :topic_root, :community_id)",
-            {**fields, "created_at": now},
-        )
-        net_id = cur.lastrowid
+        net_id = _insert_net(conn, fields, now)
         _log_admin_action(
             conn, actor_account_id=session.account_id, action="checkin_net_create",
             detail=f"net_id={net_id} label={fields['label']!r} kind={fields['kind']}", now=now,
@@ -1549,6 +1575,56 @@ def _channel_names(items: list) -> list[str]:
     return names
 
 
+async def fetch_channel_names(kind: str, connector: str) -> list[str]:
+    """The channel names one corescope or beacon connector lists. Raises
+    if it cannot be reached or does not answer with JSON."""
+    async with httpx.AsyncClient(
+        timeout=httpx.Timeout(5.0, connect=5.0),
+        headers={"Accept": "application/json", "User-Agent": "meshwars/1.0"},
+    ) as client:
+        if kind == KIND_BEACON:
+            r = await client.get("%s/api/v1/channels" % connector, params={"limit": 1000})
+        else:
+            r = await client.get("%s/api/channels" % connector)
+        r.raise_for_status()
+        data = r.json()
+
+    if kind == KIND_BEACON:
+        # Only keyKnown channels carry a `name` at all -- the rest are
+        # unnamed and can never be typed into a net's `channel`, so
+        # they are excluded here rather than offered as a dead-end
+        # dropdown entry -- see BeaconClient's own comment on this.
+        items = data.get("items") if isinstance(data, dict) else None
+        channels: list[str] = []
+        if isinstance(items, list):
+            for item in items:
+                if not isinstance(item, dict) or item.get("keyKnown") is not True:
+                    continue
+                name = item.get("name")
+                if isinstance(name, str) and name:
+                    channels.append(name)
+        return channels
+
+    # corescope: tolerant of shape, same reasoning
+    # app/meshview_client.py's _unwrap_list applies to meshview's own
+    # envelopes -- CoreScope's exact /api/channels shape is not
+    # otherwise documented here, so this accepts a bare list or any of
+    # the common wrapper keys rather than assuming one and returning
+    # empty for the others. Normalized down to plain names either way
+    # (see _channel_names) so the admin panel gets one simple shape
+    # regardless of which kind it asked for.
+    raw: list = []
+    if isinstance(data, list):
+        raw = data
+    elif isinstance(data, dict):
+        for key in ("channels", "data", "results"):
+            v = data.get(key)
+            if isinstance(v, list):
+                raw = v
+                break
+    return _channel_names(raw)
+
+
 @router.get("/api/admin/checkin/channels")
 async def admin_checkin_channels(request: Request):
     """Proxy one connector's channel list, so the admin panel can offer
@@ -1600,53 +1676,10 @@ async def admin_checkin_channels(request: Request):
             {"error": "connector must be an http:// or https:// URL"}, status_code=400)
 
     try:
-        async with httpx.AsyncClient(
-            timeout=httpx.Timeout(5.0, connect=5.0),
-            headers={"Accept": "application/json", "User-Agent": "meshwars/1.0"},
-        ) as client:
-            if kind == KIND_BEACON:
-                r = await client.get("%s/api/v1/channels" % connector, params={"limit": 1000})
-            else:
-                r = await client.get("%s/api/channels" % connector)
-            r.raise_for_status()
-            data = r.json()
+        channels = await fetch_channel_names(kind, connector)
     except Exception as e:
         return JSONResponse({"error": "could not reach connector: %s" % e}, status_code=502)
-
-    if kind == KIND_BEACON:
-        # Only keyKnown channels carry a `name` at all -- the rest are
-        # unnamed and can never be typed into a net's `channel`, so
-        # they are excluded here rather than offered as a dead-end
-        # dropdown entry -- see BeaconClient's own comment on this.
-        items = data.get("items") if isinstance(data, dict) else None
-        channels: list[str] = []
-        if isinstance(items, list):
-            for item in items:
-                if not isinstance(item, dict) or item.get("keyKnown") is not True:
-                    continue
-                name = item.get("name")
-                if isinstance(name, str) and name:
-                    channels.append(name)
-        return JSONResponse({"channels": channels, "applicable": True})
-
-    # corescope: tolerant of shape, same reasoning
-    # app/meshview_client.py's _unwrap_list applies to meshview's own
-    # envelopes -- CoreScope's exact /api/channels shape is not
-    # otherwise documented here, so this accepts a bare list or any of
-    # the common wrapper keys rather than assuming one and returning
-    # empty for the others. Normalized down to plain names either way
-    # (see _channel_names) so the admin panel gets one simple shape
-    # regardless of which kind it asked for.
-    raw: list = []
-    if isinstance(data, list):
-        raw = data
-    elif isinstance(data, dict):
-        for key in ("channels", "data", "results"):
-            v = data.get(key)
-            if isinstance(v, list):
-                raw = v
-                break
-    return JSONResponse({"channels": _channel_names(raw), "applicable": True})
+    return JSONResponse({"channels": channels, "applicable": True})
 
 
 # ---- observation sources (app/db.py's observation_source) -------------
@@ -1800,14 +1833,7 @@ async def admin_observation_source_create(request: Request):
             return err
 
         conn.execute("BEGIN IMMEDIATE")
-        cur = conn.execute(
-            "INSERT INTO observation_source(label, kind, protocol, connector_url, channel, "
-            " broker_username, broker_password, channel_key, topic_root, enabled, created_at, community_id) "
-            "VALUES (:label, :kind, :protocol, :connector_url, :channel, "
-            " :broker_username, :broker_password, :channel_key, :topic_root, :enabled, :created_at, :community_id)",
-            {**fields, "created_at": now},
-        )
-        source_id = cur.lastrowid
+        source_id = _insert_source(conn, fields, now)
         _log_admin_action(
             conn, actor_account_id=session.account_id, action="observation_source_create",
             detail=f"source_id={source_id} label={fields['label']!r} kind={fields['kind']}", now=now,
@@ -2179,14 +2205,7 @@ async def admin_community_create(request: Request):
     conn = connect()
     try:
         conn.execute("BEGIN IMMEDIATE")
-        cur = conn.execute(
-            "INSERT INTO community(name, region, blurb, url, contact_url, display_order, "
-            " shown_on_about, created_at) "
-            "VALUES (:name, :region, :blurb, :url, :contact_url, :display_order, "
-            " :shown_on_about, :created_at)",
-            {**fields, "created_at": now},
-        )
-        community_id = cur.lastrowid
+        community_id = _insert_community(conn, fields, now)
         _log_admin_action(
             conn, actor_account_id=session.account_id, action="community_create",
             detail=f"community_id={community_id} name={fields['name']!r}", now=now,

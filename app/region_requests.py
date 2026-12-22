@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 
-from . import email_login, regions
+from . import email_login, regions, request_mail
 from .admin_api import _log_admin_action, _role_guard
 from .config import settings
 from .db import connect
@@ -139,6 +139,17 @@ async def _notify(d: dict) -> None:
             _EMAIL_TIMEOUT_S)
     except Exception:
         log.exception("region request %s stored; the notification mail failed", d["id"])
+
+
+async def _notify_requester(request_id: int, address: str | None, name: str, slug: str | None) -> None:
+    """Tell the player the outcome; slug is None for a decline."""
+    base = (settings.oauth_public_base_url or "https://meshwars.com").rstrip("/")
+    outcome = "approved" if slug else "not approved"
+    await request_mail.send_decision(
+        address, subject=f"Your region group request was {outcome}: {name}",
+        heading="Region group request", lines=[f"Your request for the region group {name} was {outcome}."],
+        cta_label="Open the map", cta_url=f"{base}/map/{slug}" if slug else f"{base}/",
+        what=f"region request {request_id}")
 
 
 @router.post("/api/regions/join-request")
@@ -264,6 +275,8 @@ async def admin_request_approve(request: Request):
                 "WHERE id = ?", (now, session.account_id, gid, rid))
             _log_admin_action(conn, actor_account_id=session.account_id, action="region_request_approve",
                               detail=f"request_id={rid} group_id={gid}", now=now)
+            slug = conn.execute("SELECT slug FROM region_group WHERE id = ?", (gid,)).fetchone()["slug"]
+            address = request_mail.verified_address(conn, row["account_id"])
             conn.execute("COMMIT")
         except BaseException:
             try:
@@ -273,6 +286,7 @@ async def admin_request_approve(request: Request):
             raise
     finally:
         conn.close()
+    await _notify_requester(rid, address, name.strip(), slug)
     return JSONResponse({"id": rid, "status": "approved", "group_id": gid})
 
 
@@ -291,7 +305,8 @@ async def admin_request_decline(request: Request):
     try:
         conn.execute("BEGIN IMMEDIATE")
         try:
-            row = conn.execute("SELECT status FROM region_join_request WHERE id = ?", (rid,)).fetchone()
+            row = conn.execute("SELECT status, account_id, group_name FROM region_join_request WHERE id = ?",
+                               (rid,)).fetchone()
             if row is None:
                 conn.execute("ROLLBACK")
                 return JSONResponse({"error": "request not found"}, status_code=404)
@@ -302,6 +317,7 @@ async def admin_request_decline(request: Request):
                          "WHERE id = ?", (now, session.account_id, rid))
             _log_admin_action(conn, actor_account_id=session.account_id, action="region_request_decline",
                               detail=f"request_id={rid}", now=now)
+            address = request_mail.verified_address(conn, row["account_id"])
             conn.execute("COMMIT")
         except BaseException:
             try:
@@ -311,4 +327,5 @@ async def admin_request_decline(request: Request):
             raise
     finally:
         conn.close()
+    await _notify_requester(rid, address, row["group_name"], None)
     return JSONResponse({"id": rid, "status": "declined"})

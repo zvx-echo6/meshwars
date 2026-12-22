@@ -1248,6 +1248,47 @@ CREATE TABLE IF NOT EXISTS region_join_request (
 CREATE INDEX IF NOT EXISTS idx_region_join_request_player ON region_join_request(player_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_region_join_request_status ON region_join_request(status, created_at);
 
+-- A player asking to add their mesh community (app/community_requests.py).
+-- community_id is the listed community they picked, or NULL for a new one
+-- described by name/region/url/contact_url; on approval it becomes the
+-- community that was used or created. broker_password and channel_key are
+-- SECRETS: never returned or mailed, and blanked once decided.
+CREATE TABLE IF NOT EXISTS community_request (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    player_id       INTEGER NOT NULL,
+    account_id      INTEGER NOT NULL,
+    community_id    INTEGER,
+    name            TEXT NOT NULL DEFAULT '',
+    region          TEXT NOT NULL DEFAULT '',
+    url             TEXT NOT NULL DEFAULT '',
+    contact_url     TEXT NOT NULL DEFAULT '',
+    wants_net       INTEGER NOT NULL DEFAULT 0,
+    wants_confirm   INTEGER NOT NULL DEFAULT 0,
+    kind            TEXT NOT NULL,
+    connector_url   TEXT NOT NULL,
+    channel         TEXT NOT NULL DEFAULT '',
+    hashtag         TEXT NOT NULL DEFAULT '',
+    topic_root      TEXT NOT NULL DEFAULT '',
+    broker_username TEXT NOT NULL DEFAULT '',
+    broker_password TEXT NOT NULL DEFAULT '',
+    channel_key     TEXT NOT NULL DEFAULT '',
+    label           TEXT NOT NULL DEFAULT '',
+    weekday         INTEGER,
+    start_hour      INTEGER,
+    end_hour        INTEGER,
+    timezone        TEXT NOT NULL DEFAULT '',
+    note            TEXT NOT NULL DEFAULT '',
+    status          TEXT NOT NULL DEFAULT 'pending',   -- 'pending' | 'approved' | 'declined'
+    created_at      INTEGER NOT NULL,
+    decided_at      INTEGER,
+    decided_by      INTEGER,
+    decision_note   TEXT NOT NULL DEFAULT '',
+    net_id          INTEGER,
+    source_id       INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_community_request_player ON community_request(player_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_community_request_status ON community_request(status, created_at);
+
 -- Every cell that has been tested against the region set, whether or not
 -- it landed in a region. Without it, a cell in no region would look
 -- "not yet mapped" forever and be re-tested every cycle. Cells enter

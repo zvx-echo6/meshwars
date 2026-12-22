@@ -3921,6 +3921,18 @@ async function refreshAccountCore() {
 
 // ---- boot -------------------------------------------------------------
 
+// True once if frontend/add-community.js asked, in the last 30 minutes,
+// for the visitor to be sent back to it.
+function takeAddCommunityReturn() {
+  try {
+    const at = Number(localStorage.getItem('mwReturnToAddCommunity'));
+    localStorage.removeItem('mwReturnToAddCommunity');
+    return at > 0 && Date.now() - at < 30 * 60 * 1000;
+  } catch (err) {
+    return false;
+  }
+}
+
 async function loadAccount() {
   const loadingEl = document.getElementById('account-loading');
   let res;
@@ -3954,6 +3966,13 @@ async function loadAccount() {
     if (res2.ok) finalData = await res2.json();
   } catch (err) {
     // Keep the original response.
+  }
+
+  // Sent here to sign in (or join) from /add-community: go back once
+  // there is a player. The destination is fixed, never read from storage.
+  if (finalData.player && takeAddCommunityReturn()) {
+    window.location.replace('/add-community');
+    return;
   }
 
   lastAccountData = finalData;

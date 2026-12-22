@@ -69,6 +69,7 @@ from .oauth_api import router as oauth_router
 from .totp_api import router as totp_router
 from .places_api import router as places_router
 from .public_api import router as public_router
+from .community_requests import router as community_requests_router
 from .region_requests import router as region_requests_router
 from .regions_api import router as regions_router
 from .sessions import SessionPrincipal, optional_session, require_session
@@ -1323,6 +1324,7 @@ def mount(app: FastAPI) -> None:
     app.include_router(places_router)
     app.include_router(regions_router)
     app.include_router(region_requests_router)
+    app.include_router(community_requests_router)
     app.include_router(notice_router)
     app.include_router(clientlog_router)
     app.include_router(discord_interactions_router)
@@ -1424,6 +1426,13 @@ def mount(app: FastAPI) -> None:
         @app.get("/about", response_class=HTMLResponse, include_in_schema=False)
         async def about_page(request: Request):
             return _templated_html_page(request, frontend_dir / "about.html", "about page not bundled")
+
+        # "Add your community" (app/community_requests.py). Linked from
+        # /about and /docs, deliberately not in the nav.
+        @app.get("/add-community", response_class=HTMLResponse, include_in_schema=False)
+        async def add_community_page(request: Request):
+            return _templated_html_page(
+                request, frontend_dir / "add-community.html", "add-community page not bundled")
 
         @app.get("/results", response_class=HTMLResponse, include_in_schema=False)
         async def results_page(request: Request):
